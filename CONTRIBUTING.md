@@ -4,8 +4,8 @@
 
 ## 前置条件
 
-- [Node.js](https://nodejs.org/) 26，见 `.node-version` 和 `package.json` 的 `devEngines.runtime`
-- [pnpm](https://pnpm.io/) 12.16.1，见 `package.json` 的 `packageManager` 和 `devEngines.packageManager`，可用 [corepack](https://nodejs.org/api/corepack.html) 启用
+- [Node.js](https://nodejs.org/) 26，见 `.node-version`
+- [pnpm](https://pnpm.io/) 12.16.1，见 `package.json` 的 `packageManager`，可用 [corepack](https://nodejs.org/api/corepack.html) 启用
 
 ## 仓库结构
 
@@ -13,12 +13,12 @@
 .
 ├── src/                     # 插件源码
 │   ├── index.ts             # 插件入口：resolveId / load 钩子做文件替换
-│   ├── platform.ts          # 解析当前平台（customScript 优先，否则 UNI_PLATFORM）
+│   ├── platform.ts          # 解析当前平台和匹配优先级（customScript、UNI_PLATFORM、uni-app x 蒸汽模式）
 │   ├── hacker.ts            # 导入时给 @dcloudio/uni-cli-shared 打运行时补丁
 │   └── types.ts             # 选项类型（include / exclude）
-├── test/                    # vitest 用例：临时目录 + 真实 Vite 构建
+├── test/                    # vitest 用例：临时目录 + 真实 Vite 构建；hacker 补丁用例
 ├── playground/              # 示例 uni-app 应用（workspace 成员，本地调试用）
-├── vitest.config.ts         # vitest 配置（内联 @uni-helper/uni-env，方便切换平台）
+├── vitest.config.ts         # vitest 配置（内联 @uni-helper/uni-env 和 std-env，方便切换平台）
 ├── tsdown.config.ts         # tsdown 构建配置（ESM + dts）
 ├── eslint.config.js         # ESLint 配置（@uni-helper/eslint-config）
 └── .github/workflows/
@@ -85,16 +85,16 @@ pnpm vitest run test/index.test.ts
 
 用例在临时目录里生成一个最小项目（`page.h5.ts`、`page.mp-weixin.ts` 这类文件），用插件跑一次真实 `vite build`，再断言产物里是哪个文件的内容。三点值得注意：
 
-- 平台名是模块加载时从 `process.env.UNI_PLATFORM` 读的，`bundle()` 每次先设环境变量再 `vi.resetModules()` 重新导入插件
-- `@uni-helper/uni-env` 在 `vitest.config.ts` 里被设置为内联，否则它走 Node 自己的模块缓存，`resetModules()` 重置不掉，切换平台就会失效
-- `src/hacker.ts` 在用例里被 `vi.mock` 掉：它打的是 `@dcloudio/uni-cli-shared` 的补丁，而 `resolveId` / `load` 的行为与补丁无关，测试环境也没有装那个包
+- 平台名在模块加载时从环境变量读取。`bundle()` 每次先设环境变量，再 `vi.resetModules()` 并重新导入插件
+- `@uni-helper/uni-env` 和 `std-env` 在 `vitest.config.ts` 里被设置为内联，否则它们走 Node 自己的模块缓存，`resetModules()` 重置不掉，切换平台就会失效
+- `test/index.test.ts` 用 `vi.mock` 替换 `src/hacker.ts`，因为 `resolveId` / `load` 的行为与补丁无关。`test/hacker.test.ts` 直接测试补丁：它 mock `node:module` 和 `@dcloudio/uni-cli-shared` 的内部模块，再在临时目录里写页面和应用文件
 
 ## 代码架构
 
-1. `src/platform.ts` 读 `UNI_CUSTOM_SCRIPT` 和 `UNI_PLATFORM`，算出当前平台名
-2. `src/hacker.ts` 在导入时覆盖 `@dcloudio/uni-cli-shared` 的 `normalizePagePath` 和 `requireResolve`，让 uni 自己的页面解析也认平台后缀
-3. `src/index.ts` 的 `resolveId` 先看导入是否已带当前平台后缀，再走默认解析，失败才把平台名插进文件名重试
-4. `src/index.ts` 的 `load` 对不带后缀的 id 拼出 `{name}.{platform}{ext}`，文件存在就返回它的内容
+1. `src/platform.ts` 读环境变量，算出按优先级排序的 `platforms`。普通 uni-app 用 `UNI_CUSTOM_SCRIPT` 或 `UNI_PLATFORM`。uni-app x 蒸汽模式加入 App 子平台和 `h5` / `web` 别名
+2. `src/hacker.ts` 在导入时覆盖 `@dcloudio/uni-cli-shared` 的 `normalizePagePath` 和 `requireResolve`。它按 `platforms` 的顺序找平台文件，并支持 `.uvue` 等 x 页面扩展名
+3. `src/index.ts` 的 `resolveId` 先看导入是否已带当前平台后缀。否则先走默认解析。失败后，它按 `platforms` 的顺序把平台名插进文件名重试
+4. `src/index.ts` 的 `load` 对不带后缀的 id 按 `platforms` 顺序拼出 `{name}.{platform}{ext}`。第一个存在的文件就是平台文件
 
 ## 提交规范
 
@@ -107,7 +107,7 @@ pnpm vitest run test/index.test.ts
 
 - 一个 PR 解决一个问题，不要夹带无关改动
 - CI 会在 ubuntu、macos、windows 三个系统和 Node 22 / 24 / 26 上重复跑构建、lint、测试和类型检查，本地过得去再提
-- 改动插件行为时，同步更新 `README.md` 和 `AGENTS.md`，必要时补 playground 示例
+- 改动插件行为时，同步更新 `README.md`、`AGENTS.md` 和 `CONTRIBUTING.md`，必要时补 playground 示例
 - 新增选项、改核心解析逻辑这类方案性调整，建议先开 issue 讨论
 
 ## 发布
