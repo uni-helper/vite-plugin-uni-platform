@@ -49,13 +49,21 @@ function createPlatforms(): string[] {
  */
 export const platforms = createPlatforms()
 
+/** 去掉 Vite 模块 id 的查询参数和哈希，只保留文件路径。 */
+export function cleanUrl(id: string): string {
+  return id.replace(/[?#].*$/, '')
+}
+
 export function hasPlatformSuffix(id: string): boolean {
-  const fileName = basename(id, extname(id))
+  const cleanId = cleanUrl(id)
+  const fileName = basename(cleanId, extname(cleanId))
   return platforms.some(platformName => fileName.endsWith(`.${platformName}`))
 }
 
 export function joinPlatformSuffix(id: string, platformName: string): string {
-  const { base, ext } = parse(id)
+  const cleanId = cleanUrl(id)
+  const suffix = id.slice(cleanId.length)
+  const { base, ext } = parse(cleanId)
   if (!base)
     return id
   // 后缀只加在文件名上。目录名里的点（如 pages/v1.2/detail）不是扩展名。
@@ -64,7 +72,7 @@ export function joinPlatformSuffix(id: string, platformName: string): string {
     ? base.slice(0, -ext.length)
     : base
   // 文件名之前的部分原样保留。不要重新拼路径，否则会丢掉 ./ 前缀或分隔符。
-  return `${id.slice(0, id.length - base.length)}${name}.${platformName}${ext}`
+  return `${cleanId.slice(0, cleanId.length - base.length)}${name}.${platformName}${ext}${suffix}`
 }
 
 export function joinPlatformSuffixes(id: string): string[] {
@@ -72,11 +80,13 @@ export function joinPlatformSuffixes(id: string): string[] {
 }
 
 export function stripPlatformSuffix(id: string): string {
-  const { dir, name, ext } = parse(id)
+  const cleanId = cleanUrl(id)
+  const suffix = id.slice(cleanId.length)
+  const { dir, name, ext } = parse(cleanId)
   for (const platformName of platforms) {
-    const suffix = `.${platformName}`
-    if (name.endsWith(suffix))
-      return normalizePath(join(dir, `${name.slice(0, -suffix.length)}${ext}`))
+    const platformSuffix = `.${platformName}`
+    if (name.endsWith(platformSuffix))
+      return `${normalizePath(join(dir, `${name.slice(0, -platformSuffix.length)}${ext}`))}${suffix}`
   }
-  return normalizePath(id)
+  return `${normalizePath(cleanId)}${suffix}`
 }

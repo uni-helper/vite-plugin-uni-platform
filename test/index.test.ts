@@ -1,4 +1,5 @@
 import type { Plugin } from 'vite'
+import { Buffer } from 'node:buffer'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,9 +14,11 @@ const ENV_KEYS = [
   'UNI_PLATFORM',
   'UNI_APP_X',
   'UNI_APP_X_DOM2',
+  'UNI_APP_X_VAPOR',
   'UNI_APP_PLATFORM',
   'UNI_UTS_PLATFORM',
   'UNI_CUSTOM_SCRIPT',
+  'UNI_INPUT_DIR',
 ] as const
 
 /**
@@ -200,4 +203,36 @@ it('uni-app-x 中 h5 和 web 视为同一个浏览器目标', async () => {
   const web = await bundle('web', { UNI_APP_X: 'true', UNI_APP_X_DOM2: 'true' })
   expect(web).toContain('page-h5')
   expect(web).toContain('base-h5')
+})
+
+it('查询参数导入使用平台文件', async () => {
+  await writeFile(join(root, 'src/main.ts'), 'export { default as raw } from \'./base.ts?raw\'\n')
+
+  const h5 = await bundle('h5')
+  expect(h5).toContain('base-h5')
+  expect(h5).not.toContain('base-file')
+
+  await writeFile(join(root, 'src/plain.ts'), 'export const value = \'plain\'')
+  await writeFile(join(root, 'src/main.ts'), 'export { default as raw } from \'./plain.ts?raw\'\n')
+  const plain = await bundle('h5')
+  expect(plain).toContain('plain')
+})
+
+it('平台资产文件覆盖基础资产', async () => {
+  await writeFile(join(root, 'src/logo.png'), Buffer.from([1, 2, 3]))
+  await writeFile(join(root, 'src/logo.h5.png'), Buffer.from([4, 5, 6]))
+  await writeFile(join(root, 'src/main.ts'), 'import logo from \'./logo.png\'\nexport default logo\n')
+
+  const h5 = await bundle('h5')
+  expect(h5).toContain('BAUG')
+  expect(h5).not.toContain('AQID')
+})
+
+it('小程序导入的 vue 文件去掉平台后缀', async () => {
+  await writeFile(join(root, 'src/component.mp-weixin.uvue'), 'export const value = \'component-mp-weixin\'')
+  await writeFile(join(root, 'src/main.ts'), 'export const load = () => import(\'./component.uvue\')\n')
+
+  const mp = await bundle('mp-weixin')
+  expect(mp).toContain('component-')
+  expect(mp).not.toContain('component.mp-weixin')
 })

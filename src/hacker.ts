@@ -50,13 +50,12 @@ uniResolve.requireResolve = function (filename, basedir) {
   }
   catch (error) {
     const platformFiles = joinPlatformSuffixes(filename)
-    let platformError: unknown = error
     for (const platformFile of platformFiles) {
       try {
         return requireResolve(platformFile, basedir)
       }
-      catch (nextError) {
-        platformError = nextError
+      catch {
+        // 继续尝试下一个平台文件。
       }
     }
     // 基础文件和平台文件都不存在时，平台文件的错误无法说明缺的是基础实现。
@@ -64,6 +63,6 @@ uniResolve.requireResolve = function (filename, basedir) {
     if (isAbsolute(filename)) {
       throw new Error(missingBaseMessage(filename, platformFiles), { cause: error })
     }
-    throw platformError
+    throw error
   }
 }

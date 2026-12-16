@@ -158,7 +158,14 @@ it('requireResolve 在缺少基础实现时报错，并保留包名错误', asyn
   expect(() => fake.resolve.requireResolve(join(root, 'src/missing'), root))
     .toThrow('app-android、app')
 
-  expect(() => fake.resolve.requireResolve('not-installed-pkg', root)).not.toThrow('缺少基础实现')
+  let packageError = ''
+  try {
+    fake.resolve.requireResolve('not-installed-pkg', root)
+  }
+  catch (error) {
+    packageError = (error as Error).message
+  }
+  expect(packageError).toBe('Cannot find not-installed-pkg')
 })
 
 it('非 uni-app-x 蒸汽模式仍只按 UNI_PLATFORM 匹配页面后缀', async () => {
