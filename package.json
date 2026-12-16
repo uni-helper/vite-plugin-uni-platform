@@ -1,7 +1,7 @@
 {
   "name": "@uni-helper/vite-plugin-uni-platform",
   "type": "module",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "packageManager": "pnpm@12.16.1",
   "description": "Per-platform compilation for uni-app applications by file name suffix, using Vite",
   "author": "KeJun",
