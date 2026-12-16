@@ -1,3 +1,4 @@
+import type { Plugin } from 'vite'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,23 +9,48 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 // 而测试环境里没有 uni-cli-shared，所以这里把它换掉
 vi.mock('../src/hacker', () => ({}))
 
+const ENV_KEYS = [
+  'UNI_PLATFORM',
+  'UNI_APP_X',
+  'UNI_APP_X_DOM2',
+  'UNI_APP_PLATFORM',
+  'UNI_UTS_PLATFORM',
+  'UNI_CUSTOM_SCRIPT',
+] as const
+
 /**
- * 临时项目里 `page` 只有带平台后缀的文件，`base` 则同时有基础文件和平台文件。
+ * 临时项目里 `page` 只有带平台后缀的文件，`base` 和 `app.uvue` 则同时有基础文件和平台文件。
  */
 const FIXTURE: Record<string, string> = {
   'src/main.ts': [
     'export { value as page } from \'./page.ts\'',
     'export { value as base } from \'./base.ts\'',
     'export { value as detail } from \'./pages/v1.2/detail\'',
+    'export { value as uvue } from \'./app.uvue\'',
     '',
   ].join('\n'),
   'src/page.h5.ts': 'export const value = \'page-h5\'',
   'src/page.mp-weixin.ts': 'export const value = \'page-mp-weixin\'',
+  'src/page.app.ts': 'export const value = \'page-app-general\'',
+  'src/page.app-android.ts': 'export const value = \'page-app-android\'',
+  'src/page.app-ios.ts': 'export const value = \'page-app-ios\'',
   'src/base.ts': 'export const value = \'base-file\'',
   'src/base.h5.ts': 'export const value = \'base-h5\'',
+  'src/base.app.ts': 'export const value = \'base-app-general\'',
+  'src/base.app-android.ts': 'export const value = \'base-app-android\'',
+  'src/base.app-ios.ts': 'export const value = \'base-app-ios\'',
   // 目录名里带点，后缀只能加在文件名上（uni-pages 也按这个规则认平台页）
   'src/pages/v1.2/detail.h5.ts': 'export const value = \'detail-h5\'',
   'src/pages/v1.2/detail.mp-weixin.ts': 'export const value = \'detail-mp-weixin\'',
+  'src/pages/v1.2/detail.app.ts': 'export const value = \'detail-app-general\'',
+  'src/pages/v1.2/detail.app-android.ts': 'export const value = \'detail-app-android\'',
+  'src/pages/v1.2/detail.app-ios.ts': 'export const value = \'detail-app-ios\'',
+  // .uvue 文件只测试路径选择，不运行 uni-app x 编译器
+  'src/app.uvue': 'export const value = \'uvue-base\'',
+  'src/app.app.uvue': 'export const value = \'uvue-app-general\'',
+  'src/app.app-android.uvue': 'export const value = \'uvue-app-android\'',
+  'src/app.app-ios.uvue': 'export const value = \'uvue-app-ios\'',
+  'src/only.h5.uvue': 'export const value = \'uvue-only-h5\'',
 }
 
 let root: string
@@ -37,14 +63,32 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  delete process.env.UNI_PLATFORM
+  for (const key of ENV_KEYS)
+    delete process.env[key]
   await rm(root, { recursive: true, force: true })
 })
 
+const uvuePlugin: Plugin = {
+  name: 'test-uvue',
+  enforce: 'pre',
+  async load(id) {
+    if (id.endsWith('.uvue'))
+      return readFile(id, 'utf8')
+  },
+  transform(code, id) {
+    if (id.endsWith('.uvue'))
+      return { code, map: null }
+  },
+}
+
 /** 用指定平台真正跑一次 Vite 构建，返回产物内容 */
-async function bundle(platform: string): Promise<string> {
+async function bundle(platform: string, env: Record<string, string> = {}): Promise<string> {
+  for (const key of ENV_KEYS)
+    delete process.env[key]
   process.env.UNI_PLATFORM = platform
-  // 平台名在模块加载时从 UNI_PLATFORM 读入，换平台要重新导入插件
+  for (const [key, value] of Object.entries(env))
+    process.env[key] = value
+  // 平台名在模块加载时从环境变量读入，换平台要重新导入插件
   vi.resetModules()
   const { default: VitePluginUniPlatform } = await import('../src/index')
   await build({
@@ -53,7 +97,11 @@ async function bundle(platform: string): Promise<string> {
     logLevel: 'silent',
     plugins: [
       VitePluginUniPlatform(),
+      uvuePlugin,
     ],
+    resolve: {
+      extensions: ['.ts', '.uvue', '.js', '.json'],
+    },
     build: {
       minify: false,
       outDir: 'dist',
@@ -111,4 +159,45 @@ it('包名解析失败时不套用缺少基础实现的报错', async () => {
   }
 
   expect(message).not.toContain('缺少基础实现')
+})
+
+it('uni-app-x App 子平台文件覆盖通用 App 文件', async () => {
+  const android = await bundle('app', {
+    UNI_APP_X: 'true',
+    UNI_APP_X_DOM2: 'true',
+    UNI_APP_PLATFORM: 'android',
+    UNI_UTS_PLATFORM: 'app-android',
+  })
+  expect(android).toContain('base-app-android')
+  expect(android).toContain('uvue-app-android')
+  expect(android).toContain('detail-app-android')
+  expect(android).toContain('page-app-android')
+  expect(android).not.toContain('base-app-general')
+  expect(android).not.toContain('uvue-app-general')
+  expect(android).not.toContain('uvue-app-ios')
+
+  const ios = await bundle('app', {
+    UNI_APP_X: 'true',
+    UNI_APP_X_DOM2: 'true',
+    UNI_APP_PLATFORM: 'ios',
+    UNI_UTS_PLATFORM: 'app-ios',
+  })
+  expect(ios).toContain('base-app-ios')
+  expect(ios).toContain('uvue-app-ios')
+  expect(ios).toContain('detail-app-ios')
+  expect(ios).toContain('page-app-ios')
+  expect(ios).not.toContain('base-app-android')
+})
+
+it('只有 uvue 平台文件时也能解析', async () => {
+  await writeFile(join(root, 'src/main.ts'), 'export { value } from \'./only\'\n')
+
+  const h5 = await bundle('h5', { UNI_APP_X: 'true', UNI_APP_X_DOM2: 'true' })
+  expect(h5).toContain('uvue-only-h5')
+})
+
+it('uni-app-x 中 h5 和 web 视为同一个浏览器目标', async () => {
+  const web = await bundle('web', { UNI_APP_X: 'true', UNI_APP_X_DOM2: 'true' })
+  expect(web).toContain('page-h5')
+  expect(web).toContain('base-h5')
 })

@@ -7,7 +7,7 @@ export default defineConfig({
     // 模块缓存，reset 不掉，所以这里把它交给 vitest 内联处理
     server: {
       deps: {
-        inline: ['@uni-helper/uni-env'],
+        inline: ['@uni-helper/uni-env', 'std-env'],
       },
     },
     coverage: {

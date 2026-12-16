@@ -1,11 +1,11 @@
 import type { Plugin } from 'vite'
 import type { ResolvedOptions, UserOptions } from './types'
 import { existsSync, readFileSync } from 'node:fs'
-import { basename, dirname, extname, isAbsolute, parse, resolve } from 'node:path'
+import { isAbsolute } from 'node:path'
 import { isMp } from '@uni-helper/uni-env'
-import { createFilter, normalizePath } from 'vite'
+import { createFilter } from 'vite'
 import { missingBaseMessage } from './message'
-import { platform } from './platform'
+import { hasPlatformSuffix, joinPlatformSuffixes, stripPlatformSuffix } from './platform'
 // 导入即给 @dcloudio/uni-cli-shared 打补丁
 import './hacker'
 
@@ -17,28 +17,10 @@ function resolveOptions(userOptions: UserOptions): ResolvedOptions {
   }
 }
 
-function hasPlatformSuffix(id: string): boolean {
-  const fileName = basename(id, extname(id))
-  return new RegExp(`\\.${platform}$`).test(fileName)
-}
-
-function joinPlatformSuffix(id: string): string {
-  const { base, ext } = parse(id)
-  if (!base)
-    return id
-  // 后缀只加在文件名上：目录名里的点（如 pages/v1.2/detail）不是扩展名。
-  // 没有扩展名时接在文件名末尾，这样 `@/utils/test` 也能拼出 test.{platform}
-  const name = ext
-    ? base.slice(0, -ext.length)
-    : base
-  // 文件名之前的部分原样保留，不重新拼路径，免得丢掉 ./ 前缀或分隔符
-  return `${id.slice(0, id.length - base.length)}${name}.${platform}${ext}`
-}
-
 /**
- * 只处理项目里的本地文件导入：包名和虚拟模块解析失败由别的插件报错，
- * 这里插一杠会把它们的错报成“缺少基础实现”。
- * 配了 resolve.alias 的导入在这一步已经是绝对路径，相对导入保持相对形式。
+ * 只处理本地文件导入。包名和虚拟模块的解析失败由其他插件负责。
+ * 这里不改写其他插件的错误。配了 resolve.alias 的导入在这一步已经是绝对路径。
+ * 相对导入仍是相对路径。
  */
 function isLocalFileImport(source: string, importer: string | undefined): boolean {
   if (!importer || importer.startsWith('\0') || importer.startsWith('virtual:'))
@@ -53,7 +35,7 @@ export function VitePluginUniPlatform(userOptions: UserOptions = {}): Plugin {
     name: 'vite-plugin-uni-platform',
     enforce: 'pre',
     async resolveId(source, importer, options) {
-      // 检查是否为刻意导入带 {platform} 后缀的文件
+      // 导入本身已带当前平台后缀时，直接交给后面的插件。
       if (hasPlatformSuffix(source))
         return null
       const sourceResolution = await this.resolve(source, importer, {
@@ -62,27 +44,32 @@ export function VitePluginUniPlatform(userOptions: UserOptions = {}): Plugin {
       })
       if (sourceResolution)
         return null
-      // 无法解析，尝试拼接 platform 后去解析
-      const platformSource = joinPlatformSuffix(source)
+      // 默认解析失败。按平台优先级依次拼接后缀，再解析一次。
+      const platformSources = joinPlatformSuffixes(source)
       let resolution: { id: string, external?: boolean | 'absolute' } | null = null
-      try {
-        resolution = await this.resolve(platformSource, importer, { ...options, skipSelf: true })
-      }
-      catch (error) {
-        // commonjs--resolver 之类的解析器对带未知后缀的路径直接抛错，
-        // 换成能说明「缺少基础实现」的错报
-        if (!importer || !isLocalFileImport(source, importer))
-          throw error
-        this.error({
-          message: missingBaseMessage(source, platformSource, importer),
-          id: importer,
-        })
+      let platformError: unknown
+      for (const platformSource of platformSources) {
+        try {
+          resolution = await this.resolve(platformSource, importer, { ...options, skipSelf: true })
+        }
+        catch (error) {
+          platformError = error
+          resolution = null
+          continue
+        }
+        if (resolution)
+          break
       }
       if (!resolution) {
-        if (!importer || !isLocalFileImport(source, importer))
-          return resolution
+        if (!importer || !isLocalFileImport(source, importer)) {
+          if (platformError)
+            throw platformError
+          return null
+        }
+        // commonjs--resolver 等解析器遇到未知后缀时会直接抛错。
+        // 这里改成带「缺少基础实现」说明的错误。
         this.error({
-          message: missingBaseMessage(source, platformSource, importer),
+          message: missingBaseMessage(source, platformSources, importer),
           id: importer,
         })
       }
@@ -91,25 +78,25 @@ export function VitePluginUniPlatform(userOptions: UserOptions = {}): Plugin {
         return resolution
       if (!filter(resolution.id))
         return null
-      const sourceId = normalizePath(resolve(dirname(importer!), source))
-      const isVue = resolution.id.endsWith('vue')
-      // 小程序的vue文件直接使用 sourceId ，避免生成类似 test.mp-weixin.wxml
-      // 其他平台的和其他文件直接使用 resolution
+      const isVue = /\.(?:vue|nvue|uvue)$/.test(resolution.id)
+      // 小程序的 vue 文件去掉平台后缀，避免生成 test.mp-weixin.wxml。
+      // 其他平台的文件直接使用 resolution。
       return (isMp && isVue)
-        ? sourceId
+        ? stripPlatformSuffix(resolution.id)
         : resolution
     },
-    // 自定义加载器，尝试将所有不带 {platform} 后缀的文件拼接 {platform} 后去加载
+    // 对不带平台后缀的 id，按平台优先级依次加载平台文件。
     async load(id) {
-      let platformId = id
-      if (!hasPlatformSuffix(id))
-        platformId = joinPlatformSuffix(id)
-      if (!filter(platformId))
+      if (hasPlatformSuffix(id))
         return
-      if (platformId && platformId !== id && existsSync(platformId)) {
-        return readFileSync(platformId, {
-          encoding: 'utf-8',
-        })
+      for (const platformId of joinPlatformSuffixes(id)) {
+        if (platformId === id || !filter(platformId))
+          continue
+        if (existsSync(platformId)) {
+          return readFileSync(platformId, {
+            encoding: 'utf-8',
+          })
+        }
       }
     },
   }
