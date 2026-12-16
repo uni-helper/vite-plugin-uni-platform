@@ -36,10 +36,10 @@ pnpm release                            # 维护者发布：bumpp 打 tag
 | 模块 | 职责 |
 | --- | --- |
 | `src/index.ts` | 插件入口 `VitePluginUniPlatform`（具名 + 默认导出），`enforce: 'pre'`；`include`（默认 `**/*`）和 `exclude`（默认 node_modules、.git）经 Vite 的 `createFilter` 过滤；第一件事是导入 `./hacker` 触发补丁 |
-| `src/platform.ts` | 导出 `platforms`（来自 `@uni-helper/uni-env`，模块加载时读环境变量，按匹配优先级排序）和后缀工具 `hasPlatformSuffix`、`joinPlatformSuffix`、`joinPlatformSuffixes`、`stripPlatformSuffix`；没有副作用 |
+| `src/platform.ts` | 导出 `platforms`（来自 `@uni-helper/uni-env`，模块加载时读环境变量，按匹配优先级排序）、`cleanUrl` 和后缀工具 `hasPlatformSuffix`、`joinPlatformSuffix`、`joinPlatformSuffixes`、`stripPlatformSuffix`；没有副作用 |
 | `src/hacker.ts` | 副作用模块：用 `createRequire(import.meta.url)` 加载 `@dcloudio/uni-cli-shared` 的 `dist/utils.js`、`dist/resolve.js`、`dist/constants.js`，并覆盖 `normalizePagePath`、`requireResolve` |
 | `src/types.ts` | `Options` / `UserOptions` / `ResolvedOptions`，只有 `include` 和 `exclude` |
-| `test/index.test.ts` | 八个用例：平台文件补位、平台文件覆盖基础文件、目录名带点时后缀只加在文件名上、基础文件和平台文件都缺失时的报错、包名解析失败不套用该报错、uni-app x App 子平台优先级、只有 uvue 平台文件、x 浏览器目标 `h5` / `web` 别名 |
+| `test/index.test.ts` | 十一个用例：平台文件补位、平台文件覆盖基础文件、目录名带点时后缀只加在文件名上、基础文件和平台文件都缺失时的报错、包名解析失败不套用该报错、uni-app x App 子平台优先级、只有 uvue 平台文件、x 浏览器目标 `h5` / `web` 别名、查询参数导入、平台资产覆盖基础资产、小程序 vue 去后缀 |
 | `test/hacker.test.ts` | 六个用例：mock `node:module` 和 `@dcloudio/uni-cli-shared` 内部模块，覆盖 `normalizePagePath` 的 x App / harmony 查找和末段带点的页面路由、`requireResolve` 的 uvue / ts 平台文件解析和错误文案、普通 uni-app 页面规则 |
 | `vitest.config.ts` | 把 `@uni-helper/uni-env` 和 `std-env` 内联，`vi.resetModules()` 才能重新读环境变量 |
 | `tsdown.config.ts` | 入口 `src/index.ts`，esm + dts，`@dcloudio/uni-cli-shared` 保持外部 |
@@ -57,11 +57,11 @@ pnpm release                            # 维护者发布：bumpp 打 tag
 
 ### resolveId 与 load 的分工
 
-`resolveId` 的顺序：导入源本身已带当前平台后缀就放行；否则先走默认解析，成功就交给 Vite（基础文件胜出）；只有默认解析失败时，才按 `platforms` 的顺序依次把平台名插进文件名重试。结果要过 `include` / `exclude`。小程序端（`UNI_PLATFORM` 匹配 `mp-*`）且解析到 `.vue`、`.nvue`、`.uvue` 时，用 `stripPlatformSuffix` 去掉平台后缀；其余情况返回拼接后的解析结果。
+`resolveId` 的顺序：导入源本身已带当前平台后缀就放行；否则先走默认解析。不带需要读取原文件的查询参数、不是资产文件的普通模块在默认解析成功时交给 Vite，由 `load` 做平台覆盖。默认解析失败时按 `platforms` 的顺序把平台名插进文件名重试。`?raw`、`?url`、`?inline`、`?worker`、`?init`、`?import` 这类文件查询和资产文件即使基础文件存在，也按 `platforms` 的顺序优先解析平台文件，再交给后续插件。Vue 等插件的内部查询（例如 `?vue&type=script`）继续使用基础路径。结果要过 `include` / `exclude`。文件查询导入直接返回平台路径，保留查询串。小程序端（`UNI_PLATFORM` 匹配 `mp-*`）且不是文件查询导入、解析到 `.vue`、`.nvue`、`.uvue` 时，用 `stripPlatformSuffix` 去掉平台后缀；页面入口路径由 `normalizePagePath` 返回，不走这个分支。
 
-`load` 负责覆盖：对不带平台后缀的 id，按 `platforms` 的顺序拼出 `{name}.{platform}{ext}`。`existsSync` 命中第一个文件就返回它的内容。所以「平台文件覆盖同名基础文件」由 `load` 实现，「只有平台文件也能解析」由 `resolveId` 实现。改一处要连着看另一处。
+`load` 负责覆盖：对不带平台后缀、查询参数和哈希的 id，按 `platforms` 的顺序拼出 `{name}.{platform}{ext}`。`existsSync` 命中第一个文件就调用 `this.addWatchFile` 监听该文件并返回它的内容。查询参数和哈希由后续插件处理，避免破坏 `?raw` 等语义。资产文件由 `resolveId` 直接选择平台路径，不进入 `load` 的文本读取。所以「平台文件覆盖同名基础文件」由 `load` 实现，「只有平台文件也能解析」和资产覆盖由 `resolveId` 实现。改一处要连着看另一处。
 
-`joinPlatformSuffix` 的不变量：后缀只加在文件名上。`pages/v1.2/detail` 要拼成 `pages/v1.2/detail.h5`，不能把 `v1.2` 当扩展名。没有扩展名时接在文件名末尾，这样 `@/utils/test` 能拼出 `test.h5`。`test/index.test.ts` 里有用例锁这条规则。
+`joinPlatformSuffix` 的不变量：先用 `cleanUrl` 去掉查询参数和哈希，再把后缀拼回文件名，最后原样接回查询参数和哈希。后缀只加在文件名上。`pages/v1.2/detail` 要拼成 `pages/v1.2/detail.h5`，不能把 `v1.2` 当扩展名。没有扩展名时接在文件名末尾，这样 `@/utils/test` 能拼出 `test.h5`。`test/index.test.ts` 里有用例锁这条规则。
 
 两次解析都失败时用 `this.error` 报「缺少基础实现」，替掉 Vite 默认的 `Cannot find module`。失败有两种形态：一般解析器返回 `null`，uni-app 链路里的 `commonjs--resolver` 直接抛错，所以两条路都要接。只对本地导入（`./`、`../`、alias 解析后的绝对路径）报这个错，包名和虚拟模块交给其他插件。判定在 `isLocalFileImport`，改它要同时看 `test/index.test.ts` 里的包名用例。
 
@@ -87,7 +87,7 @@ uni-pages 那边的后缀判断是 `path.includes(UNI_PLATFORM)`，比本插件�
 
 ### 测试与生成物
 
-`test/index.test.ts` 在 `mkdtemp` 出来的目录里写最小项目，用插件跑真实 `vite build`，然后断言产物内容，不是 mock 掉插件钩子。这个文件用 `vi.mock` 替换 `src/hacker.ts`，因为 `hacker.ts` 打的是 `@dcloudio/uni-cli-shared` 的补丁，和 `resolveId` / `load` 的行为无关，测试环境也没装那个包。env 在每次 `bundle` 前重置，再 `vi.resetModules()` 后重新导入插件。
+`test/index.test.ts` 在 `mkdtemp` 出来的目录里写最小项目，用插件跑真实 `vite build`，然后断言产物内容，不是 mock 掉插件钩子。这个文件用 `vi.mock` 替换 `src/hacker.ts`，因为 `hacker.ts` 打的是 `@dcloudio/uni-cli-shared` 的补丁，和 `resolveId` / `load` 的行为无关，测试环境也没装那个包。env 在每次 `bundle` 前重置，再 `vi.resetModules()` 后重新导入插件。查询参数、资产和小程序 vue 去后缀都有对应用例。
 
 `test/hacker.test.ts` 用 `vi.mock('node:module')` 提供假的 `@dcloudio/uni-cli-shared` 模块对象，测试 `normalizePagePath` 和 `requireResolve` 补丁。每个用例先写临时文件、设置环境变量，再 `vi.resetModules()` 并动态导入 `src/hacker.ts`。`@uni-helper/uni-env` 和 `std-env` 必须在 `vitest.config.ts` 里内联，否则外部化的依赖走 Node 的模块缓存，`vi.resetModules()` 重置不掉。`pnpm coverage` 的 `coverage.include` 只统计 `src/`，`types.ts` 只有类型没有可执行代码，是 0%，不用为此改测试。
 

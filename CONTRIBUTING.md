@@ -93,8 +93,8 @@ pnpm vitest run test/index.test.ts
 
 1. `src/platform.ts` 读环境变量，算出按优先级排序的 `platforms`。普通 uni-app 用 `UNI_CUSTOM_SCRIPT` 或 `UNI_PLATFORM`。uni-app x 蒸汽模式加入 App 子平台和 `h5` / `web` 别名
 2. `src/hacker.ts` 在导入时覆盖 `@dcloudio/uni-cli-shared` 的 `normalizePagePath` 和 `requireResolve`。它按 `platforms` 的顺序找平台文件，并支持 `.uvue` 等 x 页面扩展名
-3. `src/index.ts` 的 `resolveId` 先看导入是否已带当前平台后缀。否则先走默认解析。失败后，它按 `platforms` 的顺序把平台名插进文件名重试
-4. `src/index.ts` 的 `load` 对不带后缀的 id 按 `platforms` 顺序拼出 `{name}.{platform}{ext}`。第一个存在的文件就是平台文件
+3. `src/index.ts` 的 `resolveId` 先看导入是否已带当前平台后缀。否则先走默认解析。普通模块在默认解析成功后交给 `load` 覆盖。默认解析失败、带 `?raw` 等文件查询参数或是资产文件时，按 `platforms` 的顺序把平台名插进文件名重试
+4. `src/index.ts` 的 `load` 对不带后缀、查询参数和哈希的 id 按 `platforms` 顺序拼出 `{name}.{platform}{ext}`。第一个存在的文件就是平台文件。插件调用 `this.addWatchFile` 监听该文件，并跳过查询参数和资产文件
 
 ## 提交规范
 
