@@ -7,7 +7,7 @@
 - TypeScript，`tsconfig.json` 开了 `strict`、`moduleResolution: bundler`，`exclude` 里排掉 `**/playground/**`、`**/dist/**` 等目录，好让根目录的 `tsc --noEmit` 只扫 `src/`、`test/` 和两个配置文件；`pnpm typecheck` 先跑这个，再跑 playground 的 vue-tsc。lint 用 `@uni-helper/eslint-config` 的 `uni({ type: 'lib' })`（antfu 风格：单引号、无分号）。
 - 只发 ESM：`tsdown.config.ts` 的 `format` 是 `['esm']`，产物 `dist/index.mjs` + `dist/index.d.mts`，`exports` 只有 `types` 和 `import`，没有 `require` 分支。因此使用方的 Vite 配置必须按 ESM 加载（`vite.config.mts` 或 `"type": "module"`）。
 - 包管理器 pnpm 12.16.1（`packageManager`），Node 26（`.node-version`）。依赖版本集中在 `pnpm-workspace.yaml` 的 `catalog:`，package.json 一律写 `"catalog:"`。
-- 运行时依赖只有 `@uni-helper/uni-env`；peer 依赖 `vite ^5.0.0`；发布的 `engines.node` 是 `^22.22.2 || ^24.15.0 || >=26.0.0`，和 CI 测的 22 / 24 / 26 对齐（开发环境本身钉在 26）。开发工具：tsdown ^0.23.4、vitest ^3.2.7、eslint ^10.14.0、TypeScript ^6.0.3。
+- 运行时依赖只有 `@uni-helper/uni-env`；peer 依赖 `vite ^5.0.0`，可选 peer 依赖 `@uni-helper/vite-plugin-uni-pages`；发布的 `engines.node` 是 `^22.22.2 || ^24.15.0 || >=26.0.0`，和 CI 测的 22 / 24 / 26 对齐（开发环境本身钉在 26）。开发工具：tsdown ^0.23.4、vitest ^3.2.7、eslint ^10.14.0、TypeScript ^6.0.3。
 - `@dcloudio/uni-cli-shared` 在 `tsdown.config.ts` 的 `deps.neverBundle` 里保持外部，才能在运行时打到使用方装的那份；它不能出现在本包的 devDependencies 里，原因见下面的坑。
 - `pnpm-workspace.yaml` 的 `trustPolicy: no-downgrade` 由 eslint 的 `pnpm/yaml-enforce-settings` 强制；`trustPolicyExclude` 里的三个包是还要支持 vite 5 才留的例外，删掉它们 `pnpm install` 会报 `ERR_PNPM_TRUST_DOWNGRADE`。
 
@@ -77,7 +77,7 @@ pnpm release                            # 维护者发布：bumpp 打 tag
 
 ### 与 uni-pages 的契约
 
-`@uni-helper/vite-plugin-uni-pages` 0.6.1 在 `configResolved` 里用 `config.plugins.some(v => v.name === 'vite-plugin-uni-platform')` 认出本插件，然后自己调 `filterPlatformSuffixPages` 过滤页面并剥掉后缀，再用 `validateGeneratedRoutes` 校验。由此得到三条约束：
+`@uni-helper/vite-plugin-uni-pages`（`^0.6.1` 或 `^0.7.0`）在 `configResolved` 里用 `config.plugins.some(v => v.name === 'vite-plugin-uni-platform')` 认出本插件，然后自己调 `filterPlatformSuffixPages` 过滤页面并剥掉后缀，再用 `validateGeneratedRoutes` 校验。由此得到三条约束：
 
 - 插件名不能改，也不能被别的插件包一层，否则 uni-pages 认不出来，`pages.json` 会混进其他平台的页面
 - 插件实例必须真的出现在 `config.plugins` 里；注册顺序没有要求（把 `UniPages()` 写在前面实测也能正常过滤），示例统一写 `UniPlatform()` 在前

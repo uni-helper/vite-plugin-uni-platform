@@ -239,8 +239,8 @@ catalogs:
       specifier: ^0.3.3
       version: 0.3.3
     '@uni-helper/vite-plugin-uni-pages':
-      specifier: ^0.6.1
-      version: 0.6.1
+      specifier: ^0.6.1 || ^0.7.0
+      version: 0.7.0
     '@vitest/coverage-v8':
       specifier: ^3.2.7
       version: 3.2.7
@@ -285,8 +285,8 @@ importers:
         specifier: 'catalog:'
         version: 0.3.3
       '@uni-helper/vite-plugin-uni-pages':
-        specifier: ^0.6.1
-        version: 0.6.1(supports-color@8.1.1)(vite@5.4.21(@types/node@24.19.2)(terser@5.47.1))
+        specifier: 'catalog:'
+        version: 0.7.0(supports-color@8.1.1)(vite@5.4.21(@types/node@24.19.2)(terser@5.47.1))
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -387,7 +387,7 @@ importers:
         version: 0.1.0(@dcloudio/vite-plugin-uni@3.0.0-5000720260410001(postcss@8.5.14)(rollup@4.60.3)(supports-color@8.1.1)(vite@5.4.21(@types/node@24.19.2)(terser@5.47.1))(vue@3.4.38(typescript@6.0.3)))
       '@uni-helper/vite-plugin-uni-pages':
         specifier: 'catalog:'
-        version: 0.6.1(supports-color@8.1.1)(vite@5.4.21(@types/node@24.19.2)(terser@5.47.1))
+        version: 0.7.0(supports-color@8.1.1)(vite@5.4.21(@types/node@24.19.2)(terser@5.47.1))
       '@uni-helper/vite-plugin-uni-platform':
         specifier: workspace:*
         version: link:..
@@ -2721,16 +2721,16 @@ packages:
   '@uni-helper/uni-env@0.3.3':
     resolution: {integrity: sha512-K+0XpSLlnxFPobSynThFKAqri2gRBX3je04BrnxsYC5niZE9MHxY56HfiQDZcWXwHWhcZG7jLj1cFItd9z1dZA==}
 
-  '@uni-helper/uni-pages-types@0.6.1':
-    resolution: {integrity: sha512-4CZ+NYAD3V8+zQVEWAJyV+NiWIfrgsCJAFL8LqLUjCeXOPNkTmsJkYi4eJxEMBTUcY7LBYZSGusyudUJh3ybcw==}
+  '@uni-helper/uni-pages-types@0.7.0':
+    resolution: {integrity: sha512-ysPVQev+FXoNASW4Zq8jTatp0Xtb6XZeS5DkwQheggUcOrwKwjno2EjkqqzBsFxUEr6dtk1El49adrjAunqerA==}
     peerDependencies:
       typescript: '>=5.0.0'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@uni-helper/vite-plugin-uni-pages@0.6.1':
-    resolution: {integrity: sha512-MbspItpqiDUsmb6mfIMf/veh6WEiyXF28E68nDh/HuXYqSHAjGydQGGk3Dy5ONYEi4twivDAz7NcrBRr2KvMIw==}
+  '@uni-helper/vite-plugin-uni-pages@0.7.0':
+    resolution: {integrity: sha512-VwFTUP71PjcLQdB/bm48+AOlIyrU5jdXqGNor/hkAta7w64KbGekxUhBLu6YpQZ5K8ggBVAcMXZy+FdGbjtL5Q==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
     peerDependencies:
       vite: ^5.0.0
@@ -9169,16 +9169,16 @@ snapshots:
     dependencies:
       std-env: 3.10.0
 
-  '@uni-helper/uni-pages-types@0.6.1(typescript@6.0.3)':
+  '@uni-helper/uni-pages-types@0.7.0(typescript@6.0.3)':
     optionalDependencies:
       typescript: 6.0.3
 
-  '@uni-helper/vite-plugin-uni-pages@0.6.1(supports-color@8.1.1)(vite@5.4.21(@types/node@24.19.2)(terser@5.47.1))':
+  '@uni-helper/vite-plugin-uni-pages@0.7.0(supports-color@8.1.1)(vite@5.4.21(@types/node@24.19.2)(terser@5.47.1))':
     dependencies:
       '@babel/generator': 8.0.10
       '@babel/types': 8.0.10
       '@uni-helper/uni-env': 0.3.3
-      '@uni-helper/uni-pages-types': 0.6.1(typescript@6.0.3)
+      '@uni-helper/uni-pages-types': 0.7.0(typescript@6.0.3)
       '@vue/compiler-sfc': 3.4.38
       ast-kit: 3.0.0
       bundle-require: 5.1.0(esbuild@0.28.2)

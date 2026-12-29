@@ -150,7 +150,7 @@ import { sum } from '@/utils/test'
 
 ### 与 @uni-helper/vite-plugin-uni-pages 一起使用
 
-`@uni-helper/vite-plugin-uni-pages` 0.6.1 在 `configResolved` 里按插件名 `vite-plugin-uni-platform` 认出本插件，自己过滤掉带其他平台后缀的页面并把后缀剥掉（`pages/index.h5.vue` 生成 `/pages/index`），不需要再写 `onBeforeWriteFile`。
+`@uni-helper/vite-plugin-uni-pages`（`^0.6.1` 或 `^0.7.0`）在 `configResolved` 里按插件名 `vite-plugin-uni-platform` 认出本插件，自己过滤掉带其他平台后缀的页面并把后缀剥掉（`pages/index.h5.vue` 生成 `/pages/index`），不需要再写 `onBeforeWriteFile`。
 
 ```ts
 import Uni from '@uni-helper/plugin-uni'

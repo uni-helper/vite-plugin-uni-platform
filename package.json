@@ -65,7 +65,7 @@
     "coverage": "vitest run --coverage"
   },
   "peerDependencies": {
-    "@uni-helper/vite-plugin-uni-pages": "^0.6.1",
+    "@uni-helper/vite-plugin-uni-pages": "catalog:",
     "vite": "^5.0.0"
   },
   "peerDependenciesMeta": {
